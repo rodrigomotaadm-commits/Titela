@@ -1,0 +1,248 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Resultados | Team Penning</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,Arial,sans-serif;background:#07141e;color:#fff;min-height:100vh}
+header{padding:14px 16px;text-align:center;background:linear-gradient(180deg,#16384d,#0a2a3a)}
+header h1{margin:0;font-size:18px;letter-spacing:.06em;color:#ffdb7a;text-transform:uppercase}
+.status{font-size:12px;opacity:.75;margin-top:4px}
+.card{margin:12px;padding:14px;border-radius:14px;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.1)}
+.big{font-family:ui-monospace,monospace;font-weight:900;font-size:64px;line-height:1;text-align:center}
+.big.alert{color:#ff4d4d}
+.label{font-size:12px;text-transform:uppercase;opacity:.7;text-align:center;letter-spacing:.08em}
+.row{display:flex;justify-content:space-around;gap:8px;margin-top:10px}
+.kv{text-align:center}
+.kv b{display:block;font-size:22px;color:#ffdb7a}
+.trio{font-size:18px;font-weight:800;margin-top:6px;text-align:center}
+.prox{font-size:14px;opacity:.85;text-align:center;margin-top:6px;line-height:1.6}
+nav{display:flex;gap:6px;margin:12px;position:sticky;top:0;z-index:5;background:#07141e;padding:4px 0}
+nav button{flex:1;padding:12px 4px;border:0;border-radius:10px;background:rgba(255,255,255,.08);color:#fff;font-weight:700;font-size:13px}
+nav button.on{background:#c78b2a;color:#07141e}
+section{display:none}
+section.on{display:block}
+table{width:100%;border-collapse:collapse;font-size:14px}
+th,td{padding:8px 3px;border-bottom:1px solid rgba(255,255,255,.08);text-align:center}
+td.nome{text-align:left;font-weight:700}
+th{font-size:11px;text-transform:uppercase;opacity:.7}
+tr.cls td{color:#ffdb7a;font-weight:700}
+tr.corte td{color:#ffdb7a;border-bottom:2px solid #ffdb7a}
+.sat{color:#ff8c8c}
+.bat h3{margin:0 0 8px;font-size:14px;background:#16384d;padding:8px;border-radius:8px;text-transform:uppercase}
+.resumo span{display:inline-block;margin:4px;padding:6px 10px;border-radius:999px;background:rgba(100,180,255,.15);font-size:14px}
+.pod{display:flex;gap:10px;align-items:center;padding:10px;border-radius:10px;background:rgba(255,255,255,.06);margin-bottom:8px}
+.pod .pos{font-size:20px;font-weight:900;color:#ffdb7a;min-width:40px;text-align:center}
+.pod .info{flex:1;font-weight:700;font-size:15px}
+.pod .meta{font-size:12px;opacity:.8;text-align:right}
+.vazio{text-align:center;opacity:.6;padding:20px}
+.wrap{overflow-x:auto}
+</style>
+</head>
+<body>
+<header>
+  <h1>- Team Penning - </h1>
+  <div class="status" id="status">Conectando...</div>
+</header>
+
+<div class="card">
+  <div class="label" id="bateria">Bateria -</div>
+  <div class="label" style="margin-top:10px">Tempo oficial</div>
+  <div class="big" id="tempo">00.000</div>
+  <div class="label" id="boi" style="margin-top:6px">BOI: -</div>
+  <div class="row">
+    <div class="kv"><span class="label">Tempo de corte</span><b id="corte">-</b></div>
+    <div class="kv"><span class="label">Classificam</span><b id="classif">-</b></div>
+  </div>
+</div>
+
+<div class="card">
+  <div class="label">Na pista</div>
+  <div class="trio" id="trioAtual">-</div>
+  <div class="prox" id="prox"></div>
+</div>
+
+<nav>
+  <button data-t="cls" class="on">Classificação</button>
+  <button data-t="bat">Baterias</button>
+  <button data-t="res">Resumo</button>
+  <button data-t="pod">Pódio</button>
+</nav>
+
+<section id="s-cls" class="on">
+  <div class="card">
+    <div class="label" id="rankTitulo">Classificação</div>
+    <div class="wrap" style="margin-top:8px">
+      <table><thead id="rankHead"></thead><tbody id="rankBody"></tbody></table>
+    </div>
+  </div>
+</section>
+
+<section id="s-bat"><div id="bateriasBox" style="padding:0 12px"></div></section>
+
+<section id="s-res"><div class="card resumo" id="resumoBox"></div></section>
+
+<section id="s-pod"><div class="card" id="podioBox"></div></section>
+
+<script>
+const SUPABASE_URL = 'https://muktuwgvxwuxodrfhpto.supabase.co';
+const SUPABASE_KEY = 'sb_publishable_bHSYvFPcuXouc1FQwHk0BA_7AoyXK-t';
+const POLL_MS = 2000;
+
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+function parse(x){ try { return x ? JSON.parse(x) : null; } catch(e) { return null; } }
+function msParse(str){
+  const p = String(str || '').split('.');
+  if (p.length !== 2) return 0;
+  const s = parseInt(p[0], 10), m = parseInt(p[1], 10);
+  return (isNaN(s) || isNaN(m)) ? 0 : s * 1000 + m;
+}
+function ordenar(arr){
+  return arr.slice().sort((a, b) => {
+    const oa = (a.status || 'OK') === 'OK', ob = (b.status || 'OK') === 'OK';
+    if (oa !== ob) return oa ? -1 : 1;
+    if (!oa) return 0;
+    if ((b.bois || 0) !== (a.bois || 0)) return (b.bois || 0) - (a.bois || 0);
+    return (a.timeMs ?? msParse(a.timeStr || a.tempo)) - (b.timeMs ?? msParse(b.timeStr || b.tempo));
+  });
+}
+
+let estado = null, rank = [], cron = null, fases = null;
+
+document.querySelectorAll('nav button').forEach(btn => {
+  btn.onclick = () => {
+    document.querySelectorAll('nav button').forEach(b => b.classList.toggle('on', b === btn));
+    document.querySelectorAll('section').forEach(s => s.classList.toggle('on', s.id === 's-' + btn.dataset.t));
+  };
+});
+
+function renderEstado(){
+  const e = estado || {};
+  const cutMs = msParse(cron?.tempoCorte);
+  const exceeded = cutMs > 0 && msParse(e.time) > cutMs;
+  $('tempo').textContent = e.time || '00.000';
+  $('tempo').classList.toggle('alert', exceeded);
+  $('boi').textContent = e.boi ? 'BOI: ' + e.boi : 'BOI: -';
+  $('bateria').textContent = cron?.bateriaAtual || cron?.bateriaInfo || e.bateriaAtual || 'Bateria -';
+  $('corte').textContent = cron?.tempoCorte || '-';
+  $('classif').textContent = cron?.qtdClassificados || '-';
+  const t = e.trioAtual;
+  $('trioAtual').textContent = t ? ((t.ordem != null ? t.ordem + ' - ' : '') + (t.nome || '-')) : '-';
+  const p = Array.isArray(e.proximosTrios) ? e.proximosTrios.slice(0, 7) : [];
+  $('prox').innerHTML = p.map(x => esc((x && x.ordem != null ? x.ordem + ' - ' : '') + (x && x.nome ? x.nome : '-'))).join('<br>');
+}
+
+function renderRanking(){
+  const modoFinal = !!cron?.modoFinal;
+  $('rankTitulo').textContent = modoFinal ? 'Classificação Final' : 'Classificação';
+  $('rankHead').innerHTML = modoFinal
+    ? '<tr><th>Pos</th><th>Competidores</th><th>Bois 1</th><th>Tempo 1</th><th>Bois 2</th><th>Tempo 2</th><th>Bois</th><th>Tempo</th></tr>'
+    : '<tr><th>Pos</th><th>Competidores</th><th>Bois</th><th>Tempo</th><th>Status</th></tr>';
+
+  const qtd = parseInt(cron?.qtdClassificados || '0', 10) || 0;
+  const ord = ordenar(rank);
+  const validos = ord.filter(x => (x.status || 'OK') === 'OK');
+  let pos = 1, html = '';
+
+  ord.forEach(it => {
+    const ok = (it.status || 'OK') === 'OK';
+    const vi = validos.indexOf(it);
+    let cls = '';
+    if (ok && qtd > 0) {
+      if (vi < qtd - 1) cls = 'cls';
+      else if (vi === qtd - 1) cls = 'corte';
+    }
+    const isDQ = !ok;
+    const shown = isDQ ? '-' : pos;
+    if (!isDQ || it.status === 'PARCIAL') pos++;
+    const nome = esc(it.competitors || it.competidores || '-');
+    const bois = it.bois <= 0 ? 'SAT' : (it.bois ?? '-');
+    const tempo = esc(it.timeStr || it.tempo || '00.000');
+
+    if (modoFinal) {
+      const boisTot = it.bois <= 0 ? (it.status === 'SAT' ? 'SAT' : 0) : it.bois;
+      html += `<tr class="${cls}"><td>${shown}</td><td class="nome">${nome}</td><td>${esc(it.bois1 ?? '-')}</td><td>${esc(it.tempo1 ?? '-')}</td><td>${esc(it.bois2 ?? '-')}</td><td>${esc(it.tempo2 ?? '-')}</td><td class="${boisTot === 'SAT' ? 'sat' : ''}">${esc(boisTot)}</td><td>${tempo}</td></tr>`;
+    } else {
+      let status = 'SAT';
+      if (ok) status = (cls === 'cls' || cls === 'corte') ? 'CLASSIFICADO' : 'NO TIME';
+      html += `<tr class="${cls}"><td>${shown}</td><td class="nome">${nome}</td><td class="${bois === 'SAT' ? 'sat' : ''}">${esc(bois)}</td><td>${tempo}</td><td class="${status === 'SAT' ? 'sat' : ''}">${status}</td></tr>`;
+    }
+  });
+
+  const colunas = modoFinal ? 8 : 5;
+  $('rankBody').innerHTML = html || `<tr><td colspan="${colunas}" class="vazio">Aguardando resultados...</td></tr>`;
+}
+
+function renderBaterias(){
+  const cl = fases?.classificacao?.classificados || [];
+  const grupos = {};
+  cl.forEach(x => { const b = x.bateria || '-'; (grupos[b] = grupos[b] || []).push(x); });
+  const keys = Object.keys(grupos).sort((a, b) =>
+    (parseInt(a.replace(/\D/g, ''), 10) || 0) - (parseInt(b.replace(/\D/g, ''), 10) || 0));
+  $('bateriasBox').innerHTML = keys.length
+    ? keys.map(k => `<div class="card bat"><h3>${esc(k)}</h3>${ordenar(grupos[k]).map((x, i) =>
+        `<div class="pod"><div class="pos">${i + 1}</div><div class="info">${esc(x.competidores || x.competitors || '-')}</div><div class="meta">${esc(x.bois ?? '-')} bois<br>${esc(x.tempo || x.timeStr || '-')}</div></div>`
+      ).join('')}</div>`).join('')
+    : '<div class="vazio">Nenhum classificado por bateria.</div>';
+}
+
+function renderResumo(){
+  const cl = fases?.classificacao?.classificados || [];
+  const cont = {};
+  cl.forEach(x => String(x.competidores || x.competitors || '').split('/').map(s => s.trim()).filter(Boolean)
+    .forEach(n => cont[n] = (cont[n] || 0) + 1));
+  const arr = Object.entries(cont).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'pt-BR'));
+  $('resumoBox').innerHTML = arr.length
+    ? arr.map(([n, q]) => `<span>${q}x ${esc(n)}</span>`).join('')
+    : '<div class="vazio">Sem resumo de competidores.</div>';
+}
+
+function renderPodio(){
+  const top = ordenar(rank).filter(x => (x.status || 'OK') === 'OK').slice(0, 5);
+  $('podioBox').innerHTML = top.length
+    ? top.map((x, i) => `<div class="pod"><div class="pos">${i + 1}º</div><div class="info">${esc(x.competitors || x.competidores || '-')}</div><div class="meta">${esc(x.bois ?? '-')} bois<br>${esc(x.timeStr || '00.000')}</div></div>`).join('')
+    : '<div class="vazio">Nenhum resultado disponível para o pódio.</div>';
+}
+
+function render(){
+  renderEstado();
+  renderRanking();
+  renderBaterias();
+  renderResumo();
+  renderPodio();
+}
+
+async function buscar(){
+  try {
+    const r = await fetch(`${SUPABASE_URL}/rest/v1/telao_estado?id=eq.evento&select=dados,atualizado_em`, {
+      headers: { apikey: SUPABASE_KEY },
+      cache: 'no-store'
+    });
+    if (!r.ok) throw new Error(r.status);
+    const rows = await r.json();
+    const row = rows && rows[0];
+    const d = (row && row.dados) || {};
+    cron = parse(d.cronometro);
+    rank = parse(d.ranking);
+    if (!Array.isArray(rank)) rank = [];
+    fases = parse(d.fases) || {};
+    estado = d.estado || null;
+    const idade = row ? (Date.now() - new Date(row.atualizado_em).getTime()) / 1000 : Infinity;
+    $('status').textContent = idade < 30
+      ? 'Ao vivo · ' + new Date().toLocaleTimeString('pt-BR')
+      : 'Aguardando o operador...';
+    render();
+  } catch (e) {
+    $('status').textContent = 'Sem conexão, tentando novamente...';
+  }
+}
+
+render();
+buscar();
+setInterval(buscar, POLL_MS);
+</script>
+</body>
+</html>
